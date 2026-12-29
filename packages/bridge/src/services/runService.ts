@@ -8,6 +8,7 @@ export interface AskInput {
   providers?: Family[];
   judge?: Family | "auto" | "none";
   newChat?: boolean;
+  continueRunId?: string; // follow-up in the same conversations
   client?: string;
 }
 

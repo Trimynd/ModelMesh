@@ -46,7 +46,7 @@ export type PanelCommand =
   | { cmd: "openProvider"; family: ProviderFamily }
   | { cmd: "focusProvider"; family: ProviderFamily }
   | { cmd: "refreshProviders" }
-  | { cmd: "ask"; prompt: string; providers: ProviderFamily[]; judge: ProviderFamily | "auto" | "none"; newChat: boolean }
+  | { cmd: "ask"; prompt: string; providers: ProviderFamily[]; judge: ProviderFamily | "auto" | "none"; newChat: boolean; continueRunId?: string }
   | { cmd: "cancelRun"; runId: string }
   | { cmd: "deleteRun"; runId: string }
   | { cmd: "clearHistory" }

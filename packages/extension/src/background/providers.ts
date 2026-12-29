@@ -68,7 +68,10 @@ class Providers {
     this.publish();
   }
 
+  private repairingSince = new Map<ProviderFamily, number>();
+
   setStatus(f: ProviderFamily, status: ProviderStatus, detail?: string) {
+    if (status === "repairing" && this.status.get(f)?.status !== "repairing") this.repairingSince.set(f, Date.now());
     this.status.set(f, { status, detail });
     this.publish();
   }
@@ -105,8 +108,8 @@ class Providers {
   async probe(f: ProviderFamily, waitMs = 4000): Promise<ProbeResult | null> {
     const tabId = this.tabFor.get(f);
     if (tabId == null) return null;
-    const cur = this.status.get(f)?.status;
-    if (cur === "repairing") return null;
+    const cur = this.status.get(f);
+    if (cur?.status === "repairing" && Date.now() - (this.repairingSince.get(f) ?? 0) < 130_000) return null;
     await contentLink.ensureInjected(tabId);
     if (!contentLink.isConnected(tabId)) {
       this.setStatus(f, "loading", "Waiting for the page to load");

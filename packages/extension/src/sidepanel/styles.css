@@ -129,3 +129,12 @@ input { margin: 0; }
 @keyframes pulse { 50% { opacity: .35; } }
 @keyframes sh { to { background-position: -200% 0; } }
 @keyframes up { from { transform: translateY(10px); opacity: 0; } }
+
+/* follow-ups / threads */
+.composer.follow { border-color: color-mix(in srgb, var(--accent2) 60%, var(--line)); }
+.seg.mode { padding: 0 0 8px; }
+.follow-hint { margin-bottom: 4px; font-style: italic; }
+.thread { display: flex; flex-direction: column; gap: 6px; }
+.turn { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; cursor: pointer; }
+.turn-q { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.turn-a { margin-top: 6px; cursor: auto; }

@@ -56,14 +56,18 @@ export async function runMcp(api: BmcpApi, clientName = "MCP agent") {
       models: z.array(family).optional().describe("Which models to ask. Default: every open tab"),
       judge: z.union([family, z.literal("auto"), z.literal("none")]).optional().describe("Which model writes the best answer. Default: auto"),
       timeout_seconds: z.number().int().min(10).max(900).optional().describe("How long to wait. Default 300"),
+      continue_run_id: z.string().optional().describe("Ask a follow-up in the same conversations as this earlier run (multi-turn)"),
     },
     annotations: { openWorldHint: true },
-  }, async ({ prompt, models, judge, timeout_seconds }) => {
+  }, async ({ prompt, models, judge, timeout_seconds, continue_run_id }) => {
     try {
-      const run = await api.createRun({ prompt, providers: models, judge: judge ?? "auto", client: clientName });
+      const run = await api.createRun({ prompt, providers: models, judge: judge ?? "auto", client: clientName, continueRunId: continue_run_id });
       const done = (await api.waitRun(run.id, (timeout_seconds ?? 300) * 1000)) as SlimRun;
       const unfinished = ["running", "judging", "awaiting_consent"].includes(done.state);
-      return text(format(done) + (unfinished ? `\n\nStill running. Call bmcp_get_run with run_id "${run.id}" later.` : ""));
+      return text(
+        format(done) +
+          (unfinished ? `\n\nStill running. Call bmcp_get_run with run_id "${run.id}" later.` : `\n\nTo ask a follow-up in the same chats, call bmcp_ask with continue_run_id "${run.id}".`),
+      );
     } catch (e) { return text((e as Error).message, true); }
   });
 

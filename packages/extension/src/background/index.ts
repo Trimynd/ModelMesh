@@ -59,7 +59,7 @@ async function handle(c: PanelCommand): Promise<unknown> {
       const run = await runs.create({
         prompt: c.prompt,
         providers: c.providers,
-        options: { judge: c.judge, newChat: c.newChat },
+        options: { judge: c.judge, newChat: c.newChat, continueRunId: c.continueRunId },
         origin: { kind: "sidepanel" },
       });
       return run.id;

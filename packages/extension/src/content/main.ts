@@ -14,6 +14,7 @@ import {
 } from "../shared/messages";
 import {
   clickElement,
+  deepQueryAll,
   groupSelector,
   insertText,
   isEnabled,
@@ -111,17 +112,24 @@ function start() {
     const input = await waitFor(() => resolveFirst(s.input), 15000);
     if (!input) throw new Error(resolveFirst(s.loginWall) ? "Not logged in" : "Input box not found: adapter needs repair");
 
-    const baseline = resolveAll(s.response, false);
+    const baseline = responses(a);
     const baseCount = baseline.length;
     const baseLast = baseline.length ? toMarkdown(baseline[baseline.length - 1]) : "";
 
     post({ kind: "event", event: "phase", jobId, phase: "sending" });
-    if (!(await insertText(input, prompt, a.input.method))) throw new Error("Could not type into the input box");
-    await sleep(300);
+    // Apps often re-create the editor right after load: re-find it and retry.
+    let typed = false;
+    for (let attempt = 0; attempt < 4 && !typed; attempt++) {
+      if (attempt) await sleep(800);
+      const el = resolveFirst(s.input) ?? input;
+      typed = await insertText(el, prompt, a.input.method);
+    }
+    if (!typed) throw new Error("Could not type into the input box. Click the tab once, then try again");
+    await sleep(400);
 
     const submitted = () =>
       !!resolveFirst(s.stop) ||
-      resolveAll(s.response, false).length > baseCount ||
+      responses(a).length > baseCount ||
       (resolveFirst(s.input)?.textContent ?? (resolveFirst(s.input) as HTMLTextAreaElement | null)?.value ?? "").trim() === "";
 
     const trySend = async (method: "click" | "enter") => {
@@ -148,6 +156,24 @@ function start() {
     return watchAnswer(jobId, a, baseCount, baseLast);
   }
 
+  /** Last resort when no adapter selector matches: the last answer-looking block on the page. */
+  function fallbackResponses(input: Element | null): Element[] {
+    const re = /markdown|prose|message|response|answer|assistant/i;
+    return Array.from(document.querySelectorAll("main div, main article, main section, div, article"))
+      .filter((el) => {
+        if (!re.test(`${el.className} ${el.getAttribute("data-testid") ?? ""} ${el.getAttribute("data-turn") ?? ""}`)) return false;
+        if (el.closest("nav, aside, header, footer, form") || (input && el.contains(input))) return false;
+        if (el.querySelector("textarea, [contenteditable='true']")) return false;
+        const t = (el as HTMLElement).innerText?.trim() ?? "";
+        return t.length > 1 && !Array.from(el.children).some((c) => re.test(String((c as HTMLElement).className)) && ((c as HTMLElement).innerText?.trim().length ?? 0) >= t.length * 0.9);
+      });
+  }
+
+  function responses(a: AdapterConfig): Element[] {
+    const found = resolveAll(a.selectors.response, false);
+    return found.length ? found : fallbackResponses(resolveFirst(a.selectors.input));
+  }
+
   function watchAnswer(jobId: string, a: AdapterConfig, baseCount: number, baseLast: string) {
     const s = a.selectors;
     return new Promise<{ text: string; confidence: number }>((resolve, reject) => {
@@ -171,7 +197,7 @@ function start() {
           clickElement(resolveFirst(s.stop) ?? document.body);
           return finish(() => reject(new Error("Cancelled")));
         }
-        const all = resolveAll(s.response, false);
+        const all = responses(a);
         const last = all[all.length - 1];
         const isNew = all.length > baseCount || (last && toMarkdown(last) !== baseLast);
         const text = isNew && last ? toMarkdown(last) : "";
@@ -187,10 +213,15 @@ function start() {
           }
         }
 
-        const quiet = Date.now() - lastChange >= a.completion.quietMs;
-        if (text && !streaming && quiet) {
+        const still = Date.now() - lastChange;
+        const quiet = still >= a.completion.quietMs;
+        const longQuiet = still >= 45_000; // safety net if a "generating" indicator never goes away
+        if (text && ((!streaming && quiet) || longQuiet)) {
           post({ kind: "event", event: "progress", jobId, text });
-          return finish(() => resolve({ text, confidence: sawStop ? 0.95 : 0.8 }));
+          return finish(() => resolve({ text, confidence: streaming ? 0.7 : sawStop ? 0.95 : 0.8 }));
+        }
+        if (!text && Date.now() - startedAt > 60_000) {
+          return finish(() => reject(new Error("Sent, but couldn't read the answer. Click Repair on this model while its answer is visible")));
         }
         if (Date.now() - startedAt > a.completion.timeoutMs) {
           return finish(() =>
@@ -223,7 +254,7 @@ function start() {
         const low = (el: Element) => (el.getBoundingClientRect().top > innerHeight / 3 ? 1 : 0);
         return low(y) - low(x) || area(y) - area(x);
       });
-    const input = resolveFirst(a.selectors.input) ?? editables[0];
+    const input = resolveFirst(a.selectors.input) ?? editables[0] ?? deepQueryAll("textarea, [contenteditable='true'], [role='textbox']").find(isVisible);
     if (input) found.input = uniqueSelector(input);
 
     // send: a button labelled send/submit, or the right-most icon button near the input

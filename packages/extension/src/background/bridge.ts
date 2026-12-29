@@ -111,7 +111,11 @@ class BridgeClient {
         const run = await runs.create({
           prompt: String(p.prompt ?? ""),
           providers: (p.providers as ProviderFamily[]) ?? [],
-          options: { judge: (p.judge as ProviderFamily | "auto" | "none") ?? "auto", newChat: p.newChat !== false },
+          options: {
+            judge: (p.judge as ProviderFamily | "auto" | "none") ?? "auto",
+            newChat: p.newChat !== false,
+            continueRunId: p.continueRunId ? String(p.continueRunId) : undefined,
+          },
           origin: { kind: "agent", client: String(p.client ?? "MCP client") },
         });
         return slim(run);

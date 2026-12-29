@@ -21,13 +21,24 @@ export const ADAPTERS: Record<ProviderFamily, AdapterConfig> = {
         { css: "#composer-submit-button" },
         { role: "button", name: "send" },
       ],
-      stop: [{ css: "button[data-testid='stop-button']" }, { role: "button", name: "stop" }],
-      response: [{ css: "[data-message-author-role='assistant']" }, { css: "article .markdown" }],
+      stop: [
+        { css: "button[data-testid='stop-button']" },
+        { css: "#composer-submit-button[aria-label*='Stop']" },
+        { css: "button[aria-label*='Stop streaming']" },
+        { css: ".result-streaming" },
+      ],
+      response: [
+        { css: "[data-message-author-role='assistant']" },
+        { css: "[data-turn='assistant']" },
+        { css: "article[data-testid^='conversation-turn'] .markdown" },
+        { css: "div.markdown" },
+        { css: ".prose" },
+      ],
       loginWall: [{ css: "button[data-testid='login-button']" }, { css: "a[href*='auth/login']" }],
     },
     input: { method: "insertText" },
     submit: { method: "clickThenEnter" },
-    completion: { quietMs: 2000, timeoutMs: 180000 },
+    completion: { quietMs: 4000, timeoutMs: 240000 },
   },
 
   gemini: {
@@ -45,13 +56,13 @@ export const ADAPTERS: Record<ProviderFamily, AdapterConfig> = {
         { css: "[contenteditable='true'][role='textbox']" },
       ],
       send: [{ css: "button.send-button" }, { css: "button[aria-label*='Send']" }, { role: "button", name: "send" }],
-      stop: [{ css: "button[aria-label*='Stop']" }, { role: "button", name: "stop" }],
+      stop: [{ css: "button[aria-label*='Stop']" }, { css: "mat-icon[fonticon='stop']" }, { css: "[class*='stop-icon']" }],
       response: [{ css: "model-response message-content" }, { css: "message-content" }, { css: ".model-response-text" }],
       loginWall: [{ css: "a[href*='accounts.google.com/ServiceLogin']" }, { text: "Sign in", tag: "a" }],
     },
     input: { method: "insertText" },
     submit: { method: "clickThenEnter" },
-    completion: { quietMs: 2500, timeoutMs: 180000 },
+    completion: { quietMs: 3500, timeoutMs: 240000 },
   },
 
   deepseek: {
@@ -65,7 +76,7 @@ export const ADAPTERS: Record<ProviderFamily, AdapterConfig> = {
     selectors: {
       input: [{ css: "textarea#chat-input" }, { css: "textarea[placeholder]" }, { css: "textarea" }],
       send: [{ css: "div[role='button'][aria-disabled='false']:has(svg)" }, { role: "button", name: "send" }],
-      stop: [{ role: "button", name: "stop" }],
+      stop: [], // DeepSeek: completion detected by silence
       response: [{ css: ".ds-markdown" }, { css: "[class*='markdown']" }],
       loginWall: [{ css: "input[type='password']" }],
     },
@@ -89,13 +100,13 @@ export const ADAPTERS: Record<ProviderFamily, AdapterConfig> = {
         { css: "div[contenteditable='true']" },
       ],
       send: [{ css: "button[aria-label='Send message']" }, { css: "button[aria-label*='Send']" }, { role: "button", name: "send" }],
-      stop: [{ css: "button[aria-label*='Stop']" }, { role: "button", name: "stop" }],
+      stop: [{ css: "button[aria-label*='Stop']" }, { css: "[data-is-streaming='true']" }],
       response: [{ css: ".font-claude-response" }, { css: ".font-claude-message" }, { css: "[data-is-streaming] .standard-markdown" }],
       loginWall: [{ css: "input[type='email']" }, { text: "Continue with Google", tag: "button" }],
     },
     input: { method: "insertText" },
     submit: { method: "clickThenEnter" },
-    completion: { quietMs: 2000, timeoutMs: 180000 },
+    completion: { quietMs: 3000, timeoutMs: 240000 },
   },
 };
 

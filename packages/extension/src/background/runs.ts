@@ -35,10 +35,22 @@ function takeToken(f: ProviderFamily) {
 // ───────────── One job at a time per site ─────────────
 
 const locks = new Map<ProviderFamily, Promise<unknown>>();
-function withLock<T>(f: ProviderFamily, fn: () => Promise<T>): Promise<T> {
+/** Run jobs one at a time per site, but never wait forever behind a stuck job. */
+function withLock<T>(f: ProviderFamily, fn: () => Promise<T>, waitMs = 45_000): Promise<T> {
   const prev = locks.get(f) ?? Promise.resolve();
-  const next = prev.catch(() => undefined).then(fn);
-  locks.set(f, next.catch(() => undefined));
+  const gate = new Promise<void>((resolve, reject) => {
+    const t = setTimeout(
+      () => reject(new BmcpError(ErrorCodes.providerNotReady, `${ADAPTERS[f].label} is still busy with an earlier question. Press Stop on it, or refresh its tab`)),
+      waitMs,
+    );
+    prev.catch(() => undefined).then(() => {
+      clearTimeout(t);
+      resolve();
+    });
+  });
+  const next = gate.then(fn);
+  // If we gave up waiting, later jobs keep waiting on the earlier one; otherwise they wait on us.
+  locks.set(f, gate.then(() => next, () => prev).catch(() => undefined));
   return next;
 }
 
@@ -73,6 +85,7 @@ async function nudge(tabId: number) {
 
 export interface AskOptions {
   newChat: boolean;
+  conversationUrl?: string; // continue this exact conversation
   onProgress?: (text: string) => void;
   onPhase?: (phase: "opening" | "sending" | "streaming") => void;
   cancelSignal?: { cancelled: boolean; jobId?: string; tabId?: number };
@@ -82,7 +95,7 @@ export interface AskOptions {
  * Drive one site: open/refresh the tab, verify the adapter, type, send, wait, extract.
  * Used for answers, the judge, and Repair verification.
  */
-export function askOnProvider(f: ProviderFamily, prompt: string, opts: AskOptions): Promise<{ text: string; confidence: number }> {
+export function askOnProvider(f: ProviderFamily, prompt: string, opts: AskOptions): Promise<{ text: string; confidence: number; url?: string }> {
   return withLock(f, async () => {
     takeToken(f);
     providers.setBusy(f, true);
@@ -98,7 +111,16 @@ export function askOnProvider(f: ProviderFamily, prompt: string, opts: AskOption
         opts.cancelSignal.jobId = jobId;
         opts.cancelSignal.tabId = tabId;
       }
-      if (!existed) {
+      if (opts.conversationUrl) {
+        // follow-up: go back to the earlier conversation if the tab moved away (e.g. it was used as judge)
+        if (!existed) await contentLink.waitForHello(tabId, since - 1);
+        const tab = await chrome.tabs.get(tabId);
+        if (tab.url !== opts.conversationUrl) {
+          const navAt = Date.now();
+          await chrome.tabs.update(tabId, { url: opts.conversationUrl });
+          await contentLink.waitForHello(tabId, navAt);
+        } else await contentLink.ensureInjected(tabId);
+      } else if (!existed) {
         await contentLink.waitForHello(tabId, since - 1);
       } else if (opts.newChat) {
         const tab = await chrome.tabs.get(tabId);
@@ -130,11 +152,13 @@ export function askOnProvider(f: ProviderFamily, prompt: string, opts: AskOption
         }, 4000);
       }
       const adapter = providers.adapter(f);
-      return await contentLink.request<{ text: string; confidence: number }>(
+      const out = await contentLink.request<{ text: string; confidence: number }>(
         tabId,
         { cmd: "ask", jobId, prompt, adapter },
         adapter.completion.timeoutMs + 30_000,
       );
+      const url = (await chrome.tabs.get(tabId).catch(() => null))?.url;
+      return { ...out, url };
     } finally {
       if (nudgeTimer) clearInterval(nudgeTimer);
       jobs.delete(jobId);
@@ -155,17 +179,22 @@ class Runs {
   async create(req: RunRequest): Promise<Run> {
     const prompt = req.prompt.trim();
     if (!prompt) throw new BmcpError(-32602, "Prompt is empty");
-    let fams = (req.providers.length ? req.providers : providers.list().filter((p) => p.tabId != null).map((p) => p.family))
+    const parent = req.options?.continueRunId ? store.getRun(req.options.continueRunId) : undefined;
+    if (req.options?.continueRunId && !parent) throw new BmcpError(ErrorCodes.runNotFound, "The chat to continue was not found");
+    const fams = (req.providers.length ? req.providers : parent ? parent.providers : providers.list().filter((p) => p.tabId != null).map((p) => p.family))
       .filter((f, i, a) => FAMILIES.includes(f) && a.indexOf(f) === i);
     if (!fams.length) throw new BmcpError(ErrorCodes.providerNotReady, "No model tabs are open. Open ChatGPT, Gemini, DeepSeek or Claude first");
 
+    const id = `run_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const run: Run = {
-      id: `run_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      id,
+      threadId: parent?.threadId ?? id,
+      parentRunId: parent?.id,
       createdAt: Date.now(),
       prompt,
       providers: fams,
       options: {
-        newChat: req.options?.newChat ?? true,
+        newChat: parent ? false : req.options?.newChat ?? true,
         judge: req.options?.judge ?? "auto",
         timeoutMs: req.options?.timeoutMs ?? 240_000,
       },
@@ -206,8 +235,12 @@ class Runs {
         const t0 = Date.now();
         res.metrics.startedAt = t0;
         try {
+          const parent = run.parentRunId ? store.getRun(run.parentRunId) : undefined;
+          const conversationUrl = parent?.results[f]?.conversationUrl;
           const out = await askOnProvider(f, run.prompt, {
-            newChat: run.options.newChat,
+            // a model added mid-thread starts fresh; the others continue their conversation
+            newChat: parent ? !conversationUrl : run.options.newChat,
+            conversationUrl,
             cancelSignal: signal,
             onPhase: (p) => {
               res.state = p;
@@ -225,6 +258,7 @@ class Runs {
           if (signal.cancelled) throw new Error("Cancelled");
           res.text = out.text;
           res.confidence = out.confidence;
+          res.conversationUrl = out.url;
           res.metrics.chars = out.text.length;
           res.state = "completed";
         } catch (e) {
@@ -257,7 +291,8 @@ class Runs {
     run.judge = { provider: judgeF, state: "running", raw: "" };
     store.touchRun();
     try {
-      const prompt = buildJudgePrompt(run.prompt, answers.map((a) => ({ label: a.label, text: a.text })));
+      const previous = run.parentRunId ? store.getRun(run.parentRunId)?.prompt : undefined;
+      const prompt = buildJudgePrompt(run.prompt, answers.map((a) => ({ label: a.label, text: a.text })), previous);
       const out = await askOnProvider(judgeF, prompt, {
         newChat: true,
         onProgress: (t) => {

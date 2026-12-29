@@ -31,6 +31,7 @@ class Store {
     const runs = (data[HISTORY_KEY] ?? []) as Run[];
     // anything that was mid-flight when the worker died is now over
     for (const r of runs) {
+      r.threadId ??= r.id;
       if (["running", "judging", "awaiting_consent"].includes(r.state)) r.state = "partial";
       if (r.judge?.state === "running") r.judge.state = "error";
       for (const res of Object.values(r.results)) {

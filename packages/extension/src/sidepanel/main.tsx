@@ -240,10 +240,28 @@ function AnswerCard({ r, onFocus }: { r: Run["results"][string]; onFocus: () => 
   );
 }
 
-function RunView({ run, send }: { run: Run; send: ReturnType<typeof useBmcp>["send"] }) {
+function EarlierTurn({ run }: { run: Run }) {
+  const [open, setOpen] = useState(false);
+  const best = run.judge?.bestAnswer ?? Object.values(run.results).find((r) => r.text)?.text ?? "";
+  return (
+    <div className="turn" onClick={() => setOpen(!open)}>
+      <div className="turn-q">{open ? "▾" : "▸"} {run.prompt}</div>
+      {open && best && <div className="turn-a" onClick={(e) => e.stopPropagation()}><Markdown text={best} /></div>}
+    </div>
+  );
+}
+
+function RunView({ run, thread, send }: { run: Run; thread: Run[]; send: ReturnType<typeof useBmcp>["send"] }) {
   const live = ["running", "judging", "awaiting_consent"].includes(run.state);
+  const earlier = thread.filter((r) => r.createdAt < run.createdAt);
   return (
     <div className="run">
+      {earlier.length > 0 && (
+        <div className="thread">
+          <div className="muted">Conversation · {earlier.length + 1} turns</div>
+          {earlier.map((r) => <EarlierTurn key={r.id} run={r} />)}
+        </div>
+      )}
       <div className="q">
         <p>{run.prompt}</p>
         <div className="q-meta">
@@ -271,13 +289,26 @@ function AskView({ state, send, toast, viewRun, setViewRun }: {
   const [judge, setJudge] = useState(state.settings.defaultJudge);
   const [busy, setBusy] = useState(false);
   const run = state.runs.find((r) => r.id === viewRun) ?? state.runs[0];
+  const thread = run ? state.runs.filter((r) => r.threadId === run.threadId).sort((a, b) => a.createdAt - b.createdAt) : [];
+  const latest = thread[thread.length - 1];
+  const canContinue = !!latest && ["completed", "partial"].includes(latest.state) && Object.values(latest.results).some((r) => r.conversationUrl);
+  const [mode, setMode] = useState<"new" | "continue">("new");
+  const continuing = mode === "continue" && canContinue;
 
   const toggle = (f: ProviderFamily) => setSelected((s) => (s.includes(f) ? s.filter((x) => x !== f) : [...s, f]));
   const ask = async () => {
     if (!prompt.trim() || !selected.length) return;
     setBusy(true);
     try {
-      const id = await send<string>({ cmd: "ask", prompt, providers: selected, judge, newChat: state.settings.newChat });
+      const id = await send<string>({
+        cmd: "ask",
+        prompt,
+        providers: selected,
+        judge,
+        newChat: state.settings.newChat,
+        continueRunId: continuing ? latest.id : undefined,
+      });
+      setMode("continue");
       setViewRun(id);
       setPrompt("");
     } catch (e) {
@@ -301,9 +332,16 @@ function AskView({ state, send, toast, viewRun, setViewRun }: {
         </div>
       ))}
       <ModelGrid state={state} selected={selected} toggle={toggle} send={send} toast={toast} />
-      <div className="composer">
+      <div className={`composer ${continuing ? "follow" : ""}`}>
+        {canContinue && (
+          <nav className="seg mode">
+            <button className={!continuing ? "on" : ""} onClick={() => setMode("new")}>＋ New chat</button>
+            <button className={continuing ? "on" : ""} onClick={() => setMode("continue")}>↩ Continue this chat</button>
+          </nav>
+        )}
+        {continuing && <div className="muted follow-hint">Follow-up to: “{latest.prompt.slice(0, 70)}{latest.prompt.length > 70 ? "…" : ""}”</div>}
         <textarea
-          placeholder="Ask every model at once…"
+          placeholder={continuing ? "Ask a follow-up…" : "Ask every model at once…"}
           value={prompt}
           rows={3}
           onChange={(e) => setPrompt(e.target.value)}
@@ -318,11 +356,11 @@ function AskView({ state, send, toast, viewRun, setViewRun }: {
             </select>
           </label>
           <button className="btn primary" disabled={busy || !prompt.trim() || !selected.length} onClick={ask}>
-            {Icon.send} Ask {selected.length} {selected.length === 1 ? "model" : "models"}
+            {Icon.send} {continuing ? "Follow up" : "Ask"} {selected.length} {selected.length === 1 ? "model" : "models"}
           </button>
         </div>
       </div>
-      {run ? <RunView run={run} send={send} /> : (
+      {run ? <RunView run={latest ?? run} thread={thread} send={send} /> : (
         <div className="empty">
           <h3>Ask once. Compare everything.</h3>
           <p>Log in to the AI sites in their tabs, pick models above, and ask. BMCP sends your question to each one, collects the answers, and writes the best combined answer.</p>
@@ -339,7 +377,7 @@ function HistoryView({ state, send, open }: { state: UiState; send: ReturnType<t
       <div className="row end"><button className="chip" onClick={() => send({ cmd: "clearHistory" })}>Clear all</button></div>
       {state.runs.map((r) => (
         <div key={r.id} className="hist" onClick={() => open(r.id)}>
-          <p>{r.prompt}</p>
+          <p>{r.parentRunId ? "↳ " : ""}{r.prompt}</p>
           <div className="q-meta">
             {r.providers.map((f) => <Mono key={f} f={f} size={16} />)}
             <span className={`badge b-${r.state}`}>{r.state}</span>

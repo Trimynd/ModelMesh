@@ -25,9 +25,29 @@ const IMPLICIT_ROLES: Record<string, string> = {
   link: "a[href],[role='link']",
 };
 
+// Some apps render their composer inside open shadow roots: search those too (cached, cheap).
+let shadowCache: { at: number; roots: ShadowRoot[] } = { at: 0, roots: [] };
+function shadowRoots(): ShadowRoot[] {
+  if (Date.now() - shadowCache.at < 2000) return shadowCache.roots;
+  const roots: ShadowRoot[] = [];
+  const visit = (root: Document | ShadowRoot) => {
+    for (const el of Array.from(root.querySelectorAll("*"))) if (el.shadowRoot) { roots.push(el.shadowRoot); visit(el.shadowRoot); }
+  };
+  visit(document);
+  shadowCache = { at: Date.now(), roots };
+  return roots;
+}
+
+export function deepQueryAll(css: string): Element[] {
+  const found = Array.from(document.querySelectorAll(css));
+  if (found.length) return found;
+  for (const r of shadowRoots()) found.push(...Array.from(r.querySelectorAll(css)));
+  return found;
+}
+
 function resolveOne(s: SelectorStrategy): Element[] {
   try {
-    if ("css" in s) return Array.from(document.querySelectorAll(s.css));
+    if ("css" in s) return deepQueryAll(s.css);
     if ("role" in s) {
       const sel = IMPLICIT_ROLES[s.role] ?? `[role='${s.role}']`;
       const re = s.name ? new RegExp(s.name, "i") : null;
@@ -134,6 +154,19 @@ export async function insertText(el: Element, text: string, method: "insertText"
   html.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true }));
   html.dispatchEvent(new InputEvent("input", { inputType: "insertText", data: text, bubbles: true }));
   await sleep(80);
+  if (ok()) return true;
+
+  // Fallback 3: write paragraphs directly (Quill/ProseMirror observe DOM mutations). textContent only: no HTML injection.
+  html.replaceChildren(
+    ...text.split("\n").map((line) => {
+      const p = document.createElement("p");
+      if (line) p.textContent = line;
+      else p.appendChild(document.createElement("br"));
+      return p;
+    }),
+  );
+  html.dispatchEvent(new InputEvent("input", { inputType: "insertText", data: text, bubbles: true }));
+  await sleep(150);
   return ok();
 }
 
