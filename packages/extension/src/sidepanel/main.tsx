@@ -423,6 +423,10 @@ function SettingsView({ state, send, toast }: { state: UiState; send: ReturnType
           <div key={p.family} className="row adapter">
             <Mono f={p.family} size={20} /><b>{p.label}</b>
             <span className="muted grow">{p.adapterVersion}</span>
+            <button className="chip" onClick={() => send<unknown>({ cmd: "diagnose", family: p.family }).then(
+              (d) => navigator.clipboard.writeText("```json\n" + JSON.stringify(d, null, 1) + "\n```").then(() => toast(`${p.label} diagnostics copied. Paste them to the developer`)),
+              (e) => toast(e.message),
+            )}>Diagnose</button>
             <button className="chip" onClick={() => send<{ message: string }>({ cmd: "repair", family: p.family }).then((r) => toast(r.message), (e) => toast(e.message))}>Repair</button>
             {p.adapterSource === "repaired" && <button className="chip" onClick={() => send({ cmd: "resetAdapter", family: p.family })}>Reset</button>}
           </div>

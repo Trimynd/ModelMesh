@@ -81,6 +81,12 @@ async function handle(c: PanelCommand): Promise<unknown> {
       return;
     case "repair":
       return repair(c.family);
+    case "diagnose": {
+      const tabId = providers.tabOf(c.family);
+      if (tabId == null) throw new Error("Open this site's tab first");
+      await contentLink.ensureInjected(tabId);
+      return contentLink.request(tabId, { cmd: "diagnose", adapter: providers.adapter(c.family) }, 15000);
+    }
     case "resetAdapter":
       await providers.resetOverride(c.family);
       return;

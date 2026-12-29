@@ -15,6 +15,7 @@ import {
 import {
   clickElement,
   deepQueryAll,
+  shadowRoots,
   groupSelector,
   insertText,
   isEnabled,
@@ -89,6 +90,8 @@ function start() {
         return heuristicRepair(c.adapter);
       case "snapshot":
         return snapshot();
+      case "diagnose":
+        return diagnose(c.adapter);
     }
   }
 
@@ -284,6 +287,52 @@ function start() {
       if (g) found.response = g;
     }
     return { found };
+  }
+
+  // ───────────── Diagnose: technical facts about the page for bug reports (no page text) ─────────────
+
+  function diagnose(a: AdapterConfig) {
+    const describe = (el: Element) => {
+      const attrs: Record<string, string> = { tag: el.tagName.toLowerCase() };
+      if (el.id) attrs.id = el.id;
+      const cls = Array.from(el.classList).slice(0, 6).join(" ");
+      if (cls) attrs.class = cls;
+      for (const n of ["role", "aria-label", "data-testid", "placeholder", "contenteditable", "data-placeholder", "type", "name"]) {
+        const v = el.getAttribute(n);
+        if (v) attrs[n] = v.slice(0, 60);
+      }
+      attrs.visible = String(isVisible(el));
+      attrs.inShadow = String(el.getRootNode() instanceof ShadowRoot);
+      attrs.parent = el.parentElement ? `${el.parentElement.tagName.toLowerCase()}.${Array.from(el.parentElement.classList).slice(0, 3).join(".")}` : "";
+      return attrs;
+    };
+    const editSel = "textarea, [contenteditable='true'], [contenteditable=''], [role='textbox'], input[type='text']";
+    const selectors: Record<string, { matchedStrategy: number; count: number }> = {};
+    for (const [key, chain] of Object.entries(a.selectors)) {
+      let matched = -1, count = 0;
+      chain.forEach((s: unknown, i: number) => {
+        if (matched >= 0) return;
+        const n = resolveAll([s as never], false).length;
+        if (n) { matched = i; count = n; }
+      });
+      selectors[key] = { matchedStrategy: matched, count };
+    }
+    return {
+      adapter: `${a.id}@${a.version}`,
+      page: location.origin + location.pathname,
+      readyState: document.readyState,
+      frames: Array.from(document.querySelectorAll("iframe")).map((f) => ({ src: (f.getAttribute("src") ?? "").slice(0, 100), size: `${f.clientWidth}x${f.clientHeight}` })),
+      shadowRoots: shadowRoots().length,
+      editables: deepQueryAll(editSel).slice(0, 8).map(describe),
+      buttonsNearInput: (() => {
+        const input = deepQueryAll(editSel).find(isVisible);
+        let scope: Element | null = input ?? null;
+        for (let i = 0; i < 5 && scope?.parentElement; i++) scope = scope.parentElement;
+        return Array.from(scope?.querySelectorAll("button, [role='button']") ?? []).slice(0, 12).map(describe);
+      })(),
+      selectors,
+      lastResponseCandidates: fallbackResponses(null).slice(-3).map(describe),
+    };
   }
 
   // ───────────── Repair, step 2: a privacy-safe page outline for an AI to read ─────────────

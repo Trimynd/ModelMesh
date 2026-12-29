@@ -27,7 +27,7 @@ const IMPLICIT_ROLES: Record<string, string> = {
 
 // Some apps render their composer inside open shadow roots: search those too (cached, cheap).
 let shadowCache: { at: number; roots: ShadowRoot[] } = { at: 0, roots: [] };
-function shadowRoots(): ShadowRoot[] {
+export function shadowRoots(): ShadowRoot[] {
   if (Date.now() - shadowCache.at < 2000) return shadowCache.roots;
   const roots: ShadowRoot[] = [];
   const visit = (root: Document | ShadowRoot) => {

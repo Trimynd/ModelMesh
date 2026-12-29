@@ -54,6 +54,7 @@ export type PanelCommand =
   | { cmd: "consent"; consentId: string; decision: ConsentDecision }
   | { cmd: "repair"; family: ProviderFamily }
   | { cmd: "resetAdapter"; family: ProviderFamily }
+  | { cmd: "diagnose"; family: ProviderFamily }
   | { cmd: "pair"; code: string; port: number }
   | { cmd: "unpair" }
   | { cmd: "updateSettings"; patch: Partial<Settings> };
@@ -71,7 +72,8 @@ export type ContentCommand =
   | { cmd: "ask"; jobId: string; prompt: string; adapter: AdapterConfig }
   | { cmd: "cancel"; jobId: string }
   | { cmd: "heuristicRepair"; adapter: AdapterConfig }
-  | { cmd: "snapshot" };
+  | { cmd: "snapshot" }
+  | { cmd: "diagnose"; adapter: AdapterConfig };
 
 export interface ProbeResult {
   status: "ready" | "busy" | "needs_login" | "unhealthy";
