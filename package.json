@@ -1,0 +1,18 @@
+{
+  "name": "bmcp",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Browser Model Context Protocol: ask every model at once, compare, get the best answer.",
+  "license": "Apache-2.0",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "build": "npm run build -w @bmcp/extension && npm run build -w @bmcp/bridge",
+    "dev:extension": "npm run dev -w @bmcp/extension",
+    "bridge": "node packages/bridge/dist/cli.js serve",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.0"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "@bmcp/bridge",
+  "version": "0.1.0",
+  "description": "BMCP bridge: local backend + MCP server that lets AI agents use the BMCP browser extension.",
+  "type": "module",
+  "bin": { "bmcp-bridge": "dist/cli.js" },
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@bmcp/protocol": "0.1.0",
+    "@modelcontextprotocol/sdk": "^1.32.0",
+    "express": "^5.1.0",
+    "ws": "^8.18.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.18.0"
+  }
+}
